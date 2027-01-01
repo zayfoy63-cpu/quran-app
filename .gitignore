@@ -46,3 +46,6 @@ coverage/
 
 # Misc
 .cache/
+
+# Raccourcis Windows
+*.lnk

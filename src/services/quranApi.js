@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { stripBasmala } from '../utils/arabic'
 
 const BASE_URL  = 'https://api.alquran.cloud/v1'
 const AUDIO_BASE = 'https://cdn.islamic.network/quran/audio/128/ar.alafasy'
@@ -71,19 +72,35 @@ export async function getTajweedVerses(surahNumber) {
   })
 }
 
+/** Texte sans harakat, utilisé uniquement pour la comparaison de prononciation. */
+export async function getSurahSimpleClean(number) {
+  return cached(`surah_clean_${number}`, async () => {
+    const { data } = await api.get(`/surah/${number}/quran-simple-clean`)
+    return data.data
+  })
+}
+
 export async function getFullSurah(number) {
-  const [arabic, audio, translation, transliteration, tajweedMap] = await Promise.all([
+  const [arabic, audio, translation, transliteration, tajweedMap, clean] = await Promise.all([
     getSurahArabic(number),
     getSurahWithAudio(number),
     getSurahTranslation(number),
     getSurahTransliteration(number),
     getTajweedVerses(number),
+    getSurahSimpleClean(number),
   ])
+
+  // L'API colle la Basmala au verset 1 : elle est déjà affichée en bandeau.
+  // La sourate 1 la garde (c'est son verset 1).
+  const withoutBasmala = (text, ayah) =>
+    arabic.number !== 1 && ayah.numberInSurah === 1 ? stripBasmala(text) : text
 
   return {
     ...arabic,
     ayahs: arabic.ayahs.map((ayah, i) => ({
       ...ayah,
+      text:      withoutBasmala(ayah.text, ayah),
+      cleanText: withoutBasmala(clean.ayahs[i]?.text || '', ayah),
       audio: audio.ayahs[i]?.audio || `${AUDIO_BASE}/${ayah.number}.mp3`,
       audioSecondary: audio.ayahs[i]?.audioSecondary || [],
       translation:    translation.ayahs[i]?.text || '',

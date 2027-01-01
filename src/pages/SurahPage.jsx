@@ -6,6 +6,8 @@ import {
 } from 'lucide-react'
 import { getFullSurah } from '../services/quranApi'
 import { useApp } from '../context/AppContext'
+import { onAudioPlay } from '../hooks/useAudio'
+import { useStudyTimer } from '../hooks/useStudyTimer'
 import AudioPlayer from '../components/AudioPlayer'
 import VerseDisplay from '../components/VerseDisplay'
 import TajwidLegend from '../components/TajwidLegend'
@@ -46,6 +48,14 @@ export default function SurahPage() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [reciter,      setReciter]      = useState('ar.alafasy')
 
+  useStudyTimer()
+
+  // Une sourate compte comme écoutée quand un son démarre, pas à son ouverture
+  useEffect(() => {
+    if (!surah) return
+    return onAudioPlay(() => markSurahListened(surah.number))
+  }, [surah])
+
   const verseRefs    = useRef({})
   const contentRef   = useRef(null)   // ref to surah-verses-col
   const isMobileRef  = useRef(false)
@@ -63,10 +73,7 @@ export default function SurahPage() {
     setCurrentVerseIndex(0)
 
     getFullSurah(number)
-      .then(data => {
-        setSurah(data)
-        markSurahListened(data.number)
-      })
+      .then(data => setSurah(data))
       .catch(() => setError('Impossible de charger cette sourate. Vérifiez votre connexion.'))
       .finally(() => setLoading(false))
   }, [number])
@@ -266,7 +273,7 @@ export default function SurahPage() {
                   verses={ayahsWithAudio}
                   currentIndex={currentVerseIndex}
                   onVerseChange={handleVerseChange}
-                  autoPlay={false}
+                  tab={activeTab}
                 />
 
                 {/* Current verse preview — hidden on mobile (shown in AudioPlayer) */}

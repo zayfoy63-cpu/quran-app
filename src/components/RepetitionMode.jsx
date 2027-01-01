@@ -12,7 +12,8 @@ const PAUSE_OPTIONS = [
 ]
 
 export default function RepetitionMode({ verses = [], surahNumber }) {
-  const { isPlaying, isLoading, loadAndPlay, stop, audioRef } = useAudio()
+  // Un autre son démarre (lecteur principal, micro) : la répétition s'arrête
+  const { stop, audioRef } = useAudio({ onInterrupted: () => stopRepetition() })
   const [active, setActive] = useState(false)
   const [selectedVerses, setSelectedVerses] = useState([])
   const [repeatCount, setRepeatCount] = useState(3)
@@ -21,16 +22,18 @@ export default function RepetitionMode({ verses = [], surahNumber }) {
   const [currentRep, setCurrentRep] = useState(0)
   const [progress, setProgress] = useState({ verse: 0, rep: 0 })
   const [mode, setMode] = useState('verse') // 'verse' | 'word'
-  const timerRef = useRef(null)
-  const abortRef = useRef(false)
+  // Une « run » par démarrage : l'annuler invalide définitivement sa boucle
+  const runRef = useRef(null)
 
-  useEffect(() => {
-    return () => {
-      abortRef.current = true
-      stop()
-      clearTimeout(timerRef.current)
-    }
-  }, [])
+  useEffect(() => () => cancelRun(), [])
+
+  function cancelRun() {
+    const run = runRef.current
+    if (!run) return
+    runRef.current = null
+    run.cancelled = true
+    run.release?.() // retire les écouteurs ou la temporisation en cours
+  }
 
   function toggleVerseSelection(verse) {
     setSelectedVerses(prev =>
@@ -47,73 +50,82 @@ export default function RepetitionMode({ verses = [], surahNumber }) {
 
   async function startRepetition() {
     if (selectedVerses.length === 0) return
-    abortRef.current = false
+    cancelRun()
+    const run = { cancelled: false, release: null }
+    runRef.current = run
     setActive(true)
 
     const targets = [...selectedVerses]
 
     for (let vi = 0; vi < targets.length; vi++) {
-      if (abortRef.current) break
+      if (run.cancelled) break
       const verse = targets[vi]
       setCurrentVerse(verse)
 
       for (let rep = 0; rep < repeatCount; rep++) {
-        if (abortRef.current) break
+        if (run.cancelled) break
         setCurrentRep(rep + 1)
         setProgress({ verse: vi + 1, rep: rep + 1 })
 
-        await playVerseAudio(verse.audio)
-        if (abortRef.current) break
+        await playVerseAudio(run, verse.audio)
+        if (run.cancelled) break
 
         if (rep < repeatCount - 1) {
-          await delay(pauseDuration)
+          await delay(run, pauseDuration)
         }
       }
 
-      if (vi < targets.length - 1 && !abortRef.current) {
-        await delay(pauseDuration * 1.5)
+      if (vi < targets.length - 1 && !run.cancelled) {
+        await delay(run, pauseDuration * 1.5)
       }
     }
 
-    if (!abortRef.current) {
+    if (!run.cancelled) {
+      runRef.current = null
       setActive(false)
       setCurrentVerse(null)
       setCurrentRep(0)
     }
   }
 
-  function playVerseAudio(url) {
+  function playVerseAudio(run, url) {
     return new Promise((resolve) => {
-      if (!url || abortRef.current) { resolve(); return }
       const audio = audioRef.current
-      if (!audio) { resolve(); return }
+      if (!url || !audio || run.cancelled) { resolve(); return }
 
-      audio.src = url
-      audio.load()
-
-      const onEnd = () => {
-        audio.removeEventListener('ended', onEnd)
-        audio.removeEventListener('error', onEnd)
+      const done = () => {
+        audio.removeEventListener('ended', done)
+        audio.removeEventListener('error', done)
+        run.release = null
         resolve()
       }
 
-      audio.addEventListener('ended', onEnd)
-      audio.addEventListener('error', onEnd)
-      audio.play().catch(onEnd)
+      audio.addEventListener('ended', done)
+      audio.addEventListener('error', done)
+      run.release = done
+
+      audio.src = url
+      audio.load()
+      audio.play().catch(done)
     })
   }
 
-  function delay(ms) {
+  function delay(run, ms) {
     return new Promise(resolve => {
-      if (abortRef.current) { resolve(); return }
-      timerRef.current = setTimeout(resolve, ms)
+      if (run.cancelled) { resolve(); return }
+      const done = () => {
+        clearTimeout(timer)
+        run.release = null
+        resolve()
+      }
+      const timer = setTimeout(done, ms)
+      run.release = done
     })
   }
 
   function stopRepetition() {
-    abortRef.current = true
+    cancelRun()
     stop()
-    clearTimeout(timerRef.current)
     setActive(false)
     setCurrentVerse(null)
     setCurrentRep(0)

@@ -4,11 +4,13 @@ import { ArrowLeft, BookOpen } from 'lucide-react'
 import { TAJWEED_LEGEND } from '../utils/tajwid'
 import { getTajweedVerses, getSurahArabic } from '../services/quranApi'
 import TajwidText from '../components/TajwidText'
+import { useStudyTimer } from '../hooks/useStudyTimer'
 import './TajwidPage.css'
 
 export default function TajwidPage() {
   const [fatiha,     setFatiha]     = useState(null)
   const [tajweedMap, setTajweedMap] = useState({})
+  useStudyTimer()
 
   useEffect(() => {
     getSurahArabic(1).then(setFatiha).catch(() => {})

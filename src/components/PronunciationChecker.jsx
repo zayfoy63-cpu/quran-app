@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react'
 import { Mic, MicOff, CheckCircle, XCircle, RefreshCw, Volume2 } from 'lucide-react'
 import { useSpeechRecognition, computePronunciationScore } from '../hooks/useSpeechRecognition'
+import { pauseAllAudio } from '../hooks/useAudio'
+import { normalizeArabic } from '../utils/arabic'
 import { useApp } from '../context/AppContext'
 import './PronunciationChecker.css'
 
@@ -37,9 +39,9 @@ function ScoreRing({ score }) {
 }
 
 function WordComparison({ spoken, expected }) {
-  const normalize = s => s.replace(/[\u064B-\u065F]/g, '').replace(/[أإآ]/g, 'ا').trim()
-  const spokenWords = (spoken || '').split(/\s+/).map(normalize)
-  const expectedWords = (expected || '').split(/\s+/).map(normalize)
+  // Les signes isolés (ex. ۛ) se normalisent en chaîne vide : on les ignore
+  const spokenWords = normalizeArabic(spoken).split(' ')
+  const expectedWords = (expected || '').split(/\s+/).filter(w => normalizeArabic(w))
   const maxLen = Math.max(spokenWords.length, expectedWords.length)
 
   return (
@@ -47,7 +49,7 @@ function WordComparison({ spoken, expected }) {
       {Array.from({ length: maxLen }, (_, i) => {
         const exp = expectedWords[i] || ''
         const spo = spokenWords[i] || ''
-        const match = exp === spo
+        const match = normalizeArabic(exp) === spo
 
         return (
           <span
@@ -71,8 +73,8 @@ export default function PronunciationChecker({ verse, surahNumber }) {
   const [showComparison, setShowComparison] = useState(false)
 
   useEffect(() => {
-    if (transcript && verse?.text) {
-      const s = computePronunciationScore(transcript, verse.text)
+    if (transcript && verse?.cleanText) {
+      const s = computePronunciationScore(transcript, verse.cleanText)
       setScore(s)
       addPronunciationScore(surahNumber, verse.numberInSurah, s)
       setAttempts(prev => [...prev.slice(-4), { transcript, score: s, date: new Date() }])
@@ -82,6 +84,7 @@ export default function PronunciationChecker({ verse, surahNumber }) {
   function handleStart() {
     setScore(null)
     setShowComparison(false)
+    pauseAllAudio() // le micro ne doit pas capter le récitateur
     startListening('ar-SA')
   }
 
@@ -193,10 +196,10 @@ export default function PronunciationChecker({ verse, surahNumber }) {
             </div>
           )}
 
-          {showComparison && verse?.text && transcript && (
+          {showComparison && verse?.cleanText && transcript && (
             <div className="comparison-panel">
               <p className="comparison-label">Comparaison (vert = correct, rouge = incorrect) :</p>
-              <WordComparison spoken={transcript} expected={verse.text} />
+              <WordComparison spoken={transcript} expected={verse.cleanText} />
             </div>
           )}
         </div>

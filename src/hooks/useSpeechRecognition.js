@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback } from 'react'
+import { normalizeArabic } from '../utils/arabic'
 
 const SpeechRecognition =
   window.SpeechRecognition || window.webkitSpeechRecognition || null
@@ -18,16 +19,6 @@ function levenshtein(a, b) {
         ? dp[i - 1][j - 1]
         : 1 + Math.min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1])
   return dp[m][n]
-}
-
-function normalizeArabic(text) {
-  return text
-    .replace(/[\u064B-\u065F]/g, '') // Remove diacritics
-    .replace(/[أإآ]/g, 'ا')
-    .replace(/[ة]/g, 'ه')
-    .replace(/[ى]/g, 'ي')
-    .trim()
-    .toLowerCase()
 }
 
 export function computePronunciationScore(spoken, expected) {

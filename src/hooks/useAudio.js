@@ -1,6 +1,23 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 
-export function useAudio() {
+// Un seul son à la fois : tous les lecteurs montés sont enregistrés ici
+const players = new Set()
+const playListeners = new Set()
+
+export function pauseAllAudio(except = null) {
+  players.forEach(p => { if (p !== except) p.interrupt() })
+}
+
+export function isAnyAudioPlaying() {
+  return [...players].some(p => !p.audio.paused)
+}
+
+export function onAudioPlay(listener) {
+  playListeners.add(listener)
+  return () => playListeners.delete(listener)
+}
+
+export function useAudio({ onInterrupted } = {}) {
   const audioRef = useRef(null)
   const [isPlaying, setIsPlaying] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
@@ -11,19 +28,42 @@ export function useAudio() {
   const repeatCountRef = useRef(0)
   const targetRepeatRef = useRef(1)
   const onEndRef = useRef(null)
+  const replayTimerRef = useRef(null)
+  const onInterruptedRef = useRef(onInterrupted)
+  onInterruptedRef.current = onInterrupted
 
   useEffect(() => {
     const audio = new Audio()
     audio.preload = 'metadata'
     audioRef.current = audio
 
+    const player = {
+      audio,
+      interrupt: () => {
+        clearTimeout(replayTimerRef.current)
+        audio.pause()
+        setIsPlaying(false)
+        setIsLoading(false)
+        onInterruptedRef.current?.()
+      },
+    }
+    players.add(player)
+
+    const handlePlay = () => {
+      pauseAllAudio(player)
+      setIsPlaying(true)
+      playListeners.forEach(listener => listener())
+    }
+    // Pause venant du système (appel, écran verrouillé…) ; la fin de piste est gérée par 'ended'
+    const handlePause = () => { if (audio.paused && !audio.ended) setIsPlaying(false) }
+    const handlePlaying = () => setIsLoading(false)
     const handleTimeUpdate = () => setCurrentTime(audio.currentTime)
     const handleDurationChange = () => setDuration(audio.duration || 0)
     const handleEnded = () => {
       repeatCountRef.current += 1
       if (repeatCountRef.current < targetRepeatRef.current) {
         // pause 600ms then replay
-        setTimeout(() => {
+        replayTimerRef.current = setTimeout(() => {
           audio.currentTime = 0
           audio.play().catch(() => {})
         }, 600)
@@ -47,9 +87,17 @@ export function useAudio() {
     audio.addEventListener('canplay', handleCanPlay)
     audio.addEventListener('waiting', handleWaiting)
     audio.addEventListener('error', handleError)
+    audio.addEventListener('play', handlePlay)
+    audio.addEventListener('pause', handlePause)
+    audio.addEventListener('playing', handlePlaying)
 
     return () => {
+      clearTimeout(replayTimerRef.current)
+      players.delete(player)
       audio.pause()
+      audio.removeEventListener('play', handlePlay)
+      audio.removeEventListener('pause', handlePause)
+      audio.removeEventListener('playing', handlePlaying)
       audio.removeEventListener('timeupdate', handleTimeUpdate)
       audio.removeEventListener('durationchange', handleDurationChange)
       audio.removeEventListener('ended', handleEnded)
@@ -59,24 +107,35 @@ export function useAudio() {
     }
   }, [])
 
-  const loadAndPlay = useCallback((url, repeatTimes = 1, onEnd = null) => {
+  // Prépare une piste sans la lire
+  const load = useCallback((url, repeatTimes = 1, onEnd = null) => {
     const audio = audioRef.current
     if (!audio) return
+    clearTimeout(replayTimerRef.current)
     setError(null)
-    setIsLoading(true)
+    setIsPlaying(false)
+    setIsLoading(false)
     repeatCountRef.current = 0
     targetRepeatRef.current = repeatTimes
     onEndRef.current = onEnd
 
     audio.src = url
     audio.load()
+  }, [])
+
+  const loadAndPlay = useCallback((url, repeatTimes = 1, onEnd = null) => {
+    const audio = audioRef.current
+    if (!audio) return
+    load(url, repeatTimes, onEnd)
+    setIsLoading(true)
     audio.play()
       .then(() => setIsPlaying(true))
       .catch(e => {
+        if (e.name === 'AbortError') return // interrompu par une pause ou une autre piste
         setError('Lecture impossible.')
         setIsLoading(false)
       })
-  }, [])
+  }, [load])
 
   const play = useCallback(() => {
     const audio = audioRef.current
@@ -89,8 +148,10 @@ export function useAudio() {
   const pause = useCallback(() => {
     const audio = audioRef.current
     if (!audio) return
+    clearTimeout(replayTimerRef.current)
     audio.pause()
     setIsPlaying(false)
+    setIsLoading(false)
   }, [])
 
   const toggle = useCallback(() => {
@@ -113,6 +174,7 @@ export function useAudio() {
   const stop = useCallback(() => {
     const audio = audioRef.current
     if (!audio) return
+    clearTimeout(replayTimerRef.current)
     audio.pause()
     audio.currentTime = 0
     setIsPlaying(false)
@@ -126,7 +188,7 @@ export function useAudio() {
 
   return {
     isPlaying, isLoading, currentTime, duration, volume, error,
-    loadAndPlay, play, pause, toggle, seek, setVolumeLevel, stop, setRepeat,
+    load, loadAndPlay, play, pause, toggle, seek, setVolumeLevel, stop, setRepeat,
     audioRef,
   }
 }

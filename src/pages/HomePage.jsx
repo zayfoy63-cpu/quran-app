@@ -57,7 +57,7 @@ const LEVEL_INFO = {
 }
 
 export default function HomePage() {
-  const { level, progress, getAveragePronunciationScore } = useApp()
+  const { level, progress, currentStreak, getAveragePronunciationScore } = useApp()
   const [recentSurahs, setRecentSurahs] = useState([])
   const [allSurahs, setAllSurahs] = useState([])
 
@@ -134,7 +134,7 @@ export default function HomePage() {
           />
           <StatCard
             icon={<Award size={20} />}
-            value={progress.currentStreak}
+            value={currentStreak}
             label="Jours consécutifs"
             color="#9b59b6"
           />

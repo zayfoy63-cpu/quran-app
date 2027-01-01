@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import {
   Play, Pause, SkipBack, SkipForward, Volume2, VolumeX,
   Repeat, RefreshCw, Loader
@@ -20,11 +20,12 @@ export default function AudioPlayer({
   currentIndex = 0,
   onVerseChange,
   onVerseEnd,
-  autoPlay = false,
+  tab = 'read',
 }) {
+  const active = tab === 'read'
   const {
     isPlaying, isLoading, currentTime, duration, volume, error,
-    loadAndPlay, play, pause, toggle, seek, setVolumeLevel, stop,
+    load, loadAndPlay, pause, toggle, seek, setVolumeLevel,
   } = useAudio()
 
   const [repeatCount, setRepeatCount] = useState(1)
@@ -35,23 +36,36 @@ export default function AudioPlayer({
 
   const currentVerse = verses[currentIndex]
 
+  const autoNextTimerRef = useRef(null)
+  const loadedIndexRef = useRef(null)
+
+  // Lecture seulement après un changement de verset dans l'onglet Lecture :
+  // jamais à l'ouverture d'une sourate
   useEffect(() => {
     if (!currentVerse?.audio) return
-    const url = currentVerse.audio
+    clearTimeout(autoNextTimerRef.current)
     setCurrentRepeatDone(0)
 
-    loadAndPlay(url, repeatCount, handleVerseEnd)
+    const verseChanged = loadedIndexRef.current !== null && loadedIndexRef.current !== currentIndex
+    const start = active && (verseChanged || isPlaying)
+    loadedIndexRef.current = currentIndex
+
+    const prepare = start ? loadAndPlay : load
+    prepare(currentVerse.audio, repeatCount, handleVerseEnd)
   }, [currentIndex, currentVerse?.audio])
 
+  // Onglets Répétition et Prononciation : le lecteur principal se met en pause
   useEffect(() => {
-    if (autoPlay && currentVerse?.audio) {
-      loadAndPlay(currentVerse.audio, repeatCount, handleVerseEnd)
-    }
-  }, [autoPlay])
+    if (active) return
+    clearTimeout(autoNextTimerRef.current)
+    pause()
+  }, [tab])
+
+  useEffect(() => () => clearTimeout(autoNextTimerRef.current), [])
 
   function handleVerseEnd() {
     if (autoNext && currentIndex < verses.length - 1) {
-      setTimeout(() => {
+      autoNextTimerRef.current = setTimeout(() => {
         onVerseChange?.(currentIndex + 1)
       }, 800)
     } else {
@@ -74,7 +88,8 @@ export default function AudioPlayer({
   function handleRepeatChange(n) {
     setRepeatCount(n)
     if (currentVerse?.audio) {
-      loadAndPlay(currentVerse.audio, n, handleVerseEnd)
+      const prepare = active ? loadAndPlay : load
+      prepare(currentVerse.audio, n, handleVerseEnd)
     }
   }
 

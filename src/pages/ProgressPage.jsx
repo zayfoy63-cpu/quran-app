@@ -27,7 +27,7 @@ function StatBox({ icon, label, value, sub, color = 'var(--primary)' }) {
 }
 
 export default function ProgressPage() {
-  const { progress, getAveragePronunciationScore } = useApp()
+  const { progress, currentStreak, getAveragePronunciationScore } = useApp()
   const [surahs, setSurahs] = useState([])
   const avgScore = getAveragePronunciationScore()
 
@@ -91,7 +91,7 @@ export default function ProgressPage() {
           <StatBox
             icon={<Flame size={20} />}
             label="Série actuelle"
-            value={`${progress.currentStreak}j`}
+            value={`${currentStreak}j`}
             sub="jours consécutifs"
             color="#e67e22"
           />

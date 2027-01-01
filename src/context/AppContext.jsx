@@ -88,7 +88,7 @@ export function AppProvider({ children }) {
     }))
   }, [])
 
-  const addSession = useCallback((duration) => {
+  const addSession = useCallback((duration, id) => {
     const today = new Date().toDateString()
     setProgress(prev => {
       const lastDate = prev.lastStudyDate
@@ -96,18 +96,26 @@ export function AppProvider({ children }) {
         ? prev.currentStreak + 1
         : lastDate === today ? prev.currentStreak : 1
 
+      // Les enregistrements successifs d'une même visite forment une seule session
+      const last = prev.sessions[prev.sessions.length - 1]
+      const sessions = last && last.id === id
+        ? [...prev.sessions.slice(0, -1), { ...last, duration: last.duration + duration }]
+        : [...prev.sessions.slice(-199), { id, date: new Date().toISOString(), duration }]
+
       return {
         ...prev,
-        sessions: [
-          ...prev.sessions.slice(-29),
-          { date: new Date().toISOString(), duration },
-        ],
+        sessions,
         totalListeningTime: prev.totalListeningTime + duration,
         currentStreak: streak,
         lastStudyDate: today,
       }
     })
   }, [])
+
+  // La série retombe à 0 si ni aujourd'hui ni hier n'ont été étudiés
+  const currentStreak = [0, 86400000]
+    .some(ago => new Date(Date.now() - ago).toDateString() === progress.lastStudyDate)
+    ? progress.currentStreak : 0
 
   const isVerseMemorized = useCallback((surahNumber, verseNumber) => {
     return progress.memorizedVerses.includes(`${surahNumber}:${verseNumber}`)
@@ -128,6 +136,7 @@ export function AppProvider({ children }) {
       darkMode, setDarkMode,
       level, setLevel,
       progress,
+      currentStreak,
       currentSurah, setCurrentSurah,
       currentVerseIndex, setCurrentVerseIndex,
       showTajwid, setShowTajwid,
